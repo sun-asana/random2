@@ -1,353 +1,117 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html>
 <head>
-<meta charset="UTF-8" />
-<title>Wheel of Fortune Editor</title>
+    <style>
+        body { background: #0a0a0a; color: white; font-family: sans-serif; display: flex; flex-direction: column; align-items: center; }
+        
+        /* Панель управления */
+        .controls { margin: 20px; padding: 15px; background: #1a1a1a; border-radius: 10px; display: flex; gap: 10px; align-items: center; border: 1px solid #333; }
+        
+        #colorInput { width: 50px; height: 50px; border: none; cursor: pointer; background: none; }
+        #hexInput { background: #222; border: 1px solid #444; color: #fff; padding: 5px; border-radius: 4px; width: 80px; text-transform: uppercase; }
 
-<style>
-html, body {
-  margin: 0;
-  padding: 0;
-  font-family: system-ui, sans-serif;
-  background: #0f1220;
-  color: #fff;
-}
-
-.wrapper {
-  display: flex;
-  gap: 20px;
-  padding: 20px;
-}
-
-.editor {
-  width: 320px;
-  background: #171a2b;
-  border-radius: 12px;
-  padding: 16px;
-  box-sizing: border-box;
-}
-
-.editor h2 {
-  margin-top: 0;
-  font-size: 18px;
-}
-
-.editor label {
-  display: block;
-  margin-top: 12px;
-  font-size: 14px;
-}
-
-.editor textarea {
-  width: 100%;
-  height: 120px;
-  margin-top: 6px;
-  background: #0f1220;
-  color: #fff;
-  border: 1px solid #2a2f55;
-  border-radius: 8px;
-  padding: 8px;
-  resize: vertical;
-}
-
-.editor input[type="checkbox"] {
-  margin-right: 6px;
-}
-
-.editor button {
-  width: 100%;
-  margin-top: 12px;
-  padding: 10px;
-  border-radius: 8px;
-  border: none;
-  background: #5d6bff;
-  color: #fff;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.editor button.secondary {
-  background: #2a2f55;
-}
-
-.preview {
-  flex: 1;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-}
-
-canvas {
-  background: transparent;
-  cursor: pointer;
-}
-
-.output {
-  margin: 20px;
-}
-
-.output textarea {
-  width: 100%;
-  height: 240px;
-  background: #0f1220;
-  color: #9af;
-  border: 1px solid #2a2f55;
-  border-radius: 12px;
-  padding: 12px;
-  box-sizing: border-box;
-}
-</style>
+        /* Контейнер колеса */
+        .wheel-container { position: relative; width: 400px; height: 400px; margin-top: 30px; }
+        
+        canvas {
+            border-radius: 50%;
+            transition: filter 0.3s ease;
+            /* Начальное неоновое свечение */
+            filter: drop-shadow(0 0 15px var(--neon-color));
+        }
+    </style>
 </head>
-
 <body>
 
-<div class="wrapper">
-  <div class="editor">
-    <h2>Редактор колеса</h2>
-
-    <label>
-      Секторы (по строкам)
-      <textarea id="sectors">Вариант 1
-Вариант 2
-Вариант 3
-Вариант 4</textarea>
-    </label>
-
-    <label>
-      <input type="checkbox" id="removeAfter">
-      Удалять выпавший сектор
-    </label>
-
-    <button onclick="applyEditor()">Применить</button>
-    <button class="secondary" onclick="generateCode()">Получить код</button>
-  </div>
-
-  <div class="preview">
-    <canvas id="wheel" width="360" height="360"></canvas>
-  </div>
+<div class="controls">
+    <label>Выбери стиль:</label>
+    <input type="color" id="colorInput" value="#00ffcc">
+    <input type="text" id="hexInput" value="#00ffcc" maxlength="7">
 </div>
 
-<div class="output">
-  <textarea id="result" placeholder="Здесь появится код для Genially"></textarea>
+<div class="wheel-container">
+    <canvas id="wheelCanvas" width="400" height="400"></canvas>
 </div>
 
 <script>
-/* ================= STATE ================= */
+const canvas = document.getElementById('wheelCanvas');
+const ctx = canvas.getContext('2d');
+const colorInput = document.getElementById('colorInput');
+const hexInput = document.getElementById('hexInput');
 
-let state = {
-  sectors: [],
-  colors: [],
-  rotation: 0,
-  spinning: false,
-  removeAfter: false
-};
+let baseColor = colorInput.value;
 
-const canvas = document.getElementById("wheel");
-const ctx = canvas.getContext("2d");
+// Функция для изменения яркости (HEX to Lighter/Darker HEX)
+function adjustColor(hex, magnitude) {
+    hex = hex.replace('#', '');
+    let r = parseInt(hex.substring(0, 2), 16);
+    let g = parseInt(hex.substring(2, 4), 16);
+    let b = parseInt(hex.substring(4, 6), 16);
 
-/* ================= INIT ================= */
+    r = Math.min(255, Math.max(0, Math.round(r * magnitude)));
+    g = Math.min(255, Math.max(0, Math.round(g * magnitude)));
+    b = Math.min(255, Math.max(0, Math.round(b * magnitude)));
 
-function randomColor(i) {
-  const palette = [
-    "#ff4d4d", "#ffd93d", "#6bcb77",
-    "#4d96ff", "#c77dff", "#ff8fab"
-  ];
-  return palette[i % palette.length];
+    return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
 }
-
-applyEditor();
-
-/* ================= DRAW ================= */
 
 function drawWheel() {
-  const r = canvas.width / 2;
-  const angle = (Math.PI * 2) / state.sectors.length;
+    const sectors = 8;
+    const radius = canvas.width / 2;
+    const centerX = canvas.width / 2;
+    const centerY = canvas.height / 2;
+    const arc = (2 * Math.PI) / sectors;
 
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.save();
-  ctx.translate(r, r);
-  ctx.rotate(state.rotation);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    // Обновляем свечение в CSS
+    canvas.style.setProperty('--neon-color', baseColor);
+    canvas.style.filter = `drop-shadow(0 0 20px ${baseColor})`;
 
-  state.sectors.forEach((text, i) => {
+    for (let i = 0; i < sectors; i++) {
+        const angle = i * arc;
+        
+        // 1. Рисуем сектор с переливом (градиент)
+        const gradient = ctx.createRadialGradient(centerX, centerY, 50, centerX, centerY, radius);
+        gradient.addColorStop(0, adjustColor(baseColor, 0.6)); // Темнее в центре
+        gradient.addColorStop(1, adjustColor(baseColor, 1.1)); // Светлее к краю
+        
+        ctx.beginPath();
+        ctx.fillStyle = gradient;
+        ctx.moveTo(centerX, centerY);
+        ctx.arc(centerX, centerY, radius - 5, angle, angle + arc);
+        ctx.fill();
+
+        // 2. Разделительные полосы (светлее)
+        ctx.strokeStyle = adjustColor(baseColor, 1.5);
+        ctx.lineWidth = 3;
+        ctx.stroke();
+    }
+
+    // 3. Внешний контур (темнее и жирнее)
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.arc(0, 0, r, i * angle, (i + 1) * angle);
-    ctx.fillStyle = state.colors[i];
-    ctx.fill();
-
-    ctx.save();
-    ctx.rotate(i * angle + angle / 2);
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#fff";
-    ctx.font = "15px sans-serif";
-    ctx.fillText(text, r - 12, 5);
-    ctx.restore();
-  });
-
-  ctx.restore();
-
-  // стрелка
-  ctx.fillStyle = "#fff";
-  ctx.beginPath();
-  ctx.moveTo(r - 10, 6);
-  ctx.lineTo(r + 10, 6);
-  ctx.lineTo(r, 26);
-  ctx.fill();
+    ctx.arc(centerX, centerY, radius - 5, 0, 2 * Math.PI);
+    ctx.strokeStyle = adjustColor(baseColor, 0.4);
+    ctx.lineWidth = 10;
+    ctx.stroke();
 }
 
-/* ================= SPIN ================= */
-
-canvas.onclick = () => {
-  if (state.spinning || state.sectors.length === 0) return;
-
-  state.spinning = true;
-  const spins = Math.random() * 4 + 5;
-  const target = state.rotation + spins * Math.PI * 2;
-  const start = performance.now();
-  const duration = 2800;
-
-  function animate(t) {
-    const p = Math.min((t - start) / duration, 1);
-    const ease = 1 - Math.pow(1 - p, 3);
-    state.rotation = state.rotation + (target - state.rotation) * ease;
+// Синхронизация полей
+colorInput.addEventListener('input', (e) => {
+    baseColor = e.target.value;
+    hexInput.value = baseColor;
     drawWheel();
+});
 
-    if (p < 1) requestAnimationFrame(animate);
-    else finishSpin();
-  }
-
-  requestAnimationFrame(animate);
-};
-
-function finishSpin() {
-  const angle = (Math.PI * 2) / state.sectors.length;
-  const norm = (Math.PI * 2 - (state.rotation % (Math.PI * 2))) % (Math.PI * 2);
-  const index = Math.floor(norm / angle);
-
-  const result = state.sectors[index];
-  alert(result);
-
-  if (state.removeAfter) {
-    state.sectors.splice(index, 1);
-    state.colors.splice(index, 1);
-  }
-
-  state.spinning = false;
-  drawWheel();
-}
-
-/* ================= EDITOR ================= */
-
-function applyEditor() {
-  const lines = document.getElementById("sectors").value
-    .split("\n")
-    .map(v => v.trim())
-    .filter(Boolean);
-
-  state.sectors = lines;
-  state.colors = lines.map((_, i) => randomColor(i));
-  state.removeAfter = document.getElementById("removeAfter").checked;
-  state.rotation = 0;
-
-  drawWheel();
-}
-
-/* ================= EXPORT ================= */
-
-function generateCode() {
-  const data = {
-    sectors: state.sectors,
-    colors: state.colors,
-    removeAfter: state.removeAfter
-  };
-
-  const code = `
-<div id="wheel-container"></div>
-
-<script>
-(() => {
-  const data = ${JSON.stringify(data)};
-
-  const canvas = document.createElement("canvas");
-  canvas.width = 360;
-  canvas.height = 360;
-  canvas.style.background = "transparent";
-  document.getElementById("wheel-container").appendChild(canvas);
-
-  const ctx = canvas.getContext("2d");
-  let rotation = 0;
-  let spinning = false;
-
-  function draw() {
-    const r = canvas.width / 2;
-    const a = Math.PI * 2 / data.sectors.length;
-    ctx.clearRect(0,0,canvas.width,canvas.height);
-    ctx.save();
-    ctx.translate(r,r);
-    ctx.rotate(rotation);
-
-    data.sectors.forEach((t,i)=>{
-      ctx.beginPath();
-      ctx.moveTo(0,0);
-      ctx.arc(0,0,r,i*a,(i+1)*a);
-      ctx.fillStyle=data.colors[i];
-      ctx.fill();
-
-      ctx.save();
-      ctx.rotate(i*a+a/2);
-      ctx.textAlign="right";
-      ctx.fillStyle="#fff";
-      ctx.font="15px sans-serif";
-      ctx.fillText(t,r-12,5);
-      ctx.restore();
-    });
-
-    ctx.restore();
-    ctx.fillStyle="#fff";
-    ctx.beginPath();
-    ctx.moveTo(r-10,6);
-    ctx.lineTo(r+10,6);
-    ctx.lineTo(r,26);
-    ctx.fill();
-  }
-
-  canvas.onclick=()=>{
-    if(spinning||!data.sectors.length)return;
-    spinning=true;
-    const target=rotation+(Math.random()*4+5)*Math.PI*2;
-    const start=performance.now();
-    const dur=2800;
-
-    function anim(t){
-      const p=Math.min((t-start)/dur,1);
-      const e=1-Math.pow(1-p,3);
-      rotation=rotation+(target-rotation)*e;
-      draw();
-      p<1?requestAnimationFrame(anim):end();
+hexInput.addEventListener('input', (e) => {
+    if(/^#[0-9A-F]{6}$/i.test(e.target.value)) {
+        baseColor = e.target.value;
+        colorInput.value = baseColor;
+        drawWheel();
     }
-    requestAnimationFrame(anim);
-  };
+});
 
-  function end(){
-    const a=Math.PI*2/data.sectors.length;
-    const n=(Math.PI*2-(rotation%(Math.PI*2)))%(Math.PI*2);
-    const i=Math.floor(n/a);
-    alert(data.sectors[i]);
-    if(data.removeAfter){
-      data.sectors.splice(i,1);
-      data.colors.splice(i,1);
-    }
-    spinning=false;
-    draw();
-  }
-
-  draw();
-})();
-<\/script>
-  `.trim();
-
-  document.getElementById("result").value = code;
-}
+drawWheel();
 </script>
 
 </body>
